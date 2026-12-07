@@ -11,7 +11,7 @@
     -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   canvas{display:block;touch-action:none}
   #menu{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
-    gap:14px;background:rgba(24,6,40,.75);color:#fff;text-align:center;padding:20px}
+    gap:14px;background:rgba(24,6,40,.6);color:#fff;text-align:center;padding:20px}
   h1{margin:0;font-size:42px;color:#9dff57;text-shadow:0 0 18px #d94bff}
   p{margin:0;max-width:300px;line-height:1.4}
   button{font:600 18px system-ui;border:0;border-radius:30px;padding:13px 30px;cursor:pointer}
@@ -72,20 +72,24 @@ function joint(){
   const a=aim?Math.atan2(aim.y-my,aim.x-mx):-.35+tilt;
   return {mx,my,a,tx:mx+Math.cos(a)*42,ty:my+Math.sin(a)*42};
 }
+let over=null,shouted=false;
 let playing=false,mos=[],waves=[],bits=[],score=0,lives=3,time=0,spawn=0,cool=0,aim=null,hurt=0;
 function start(){
   const A=window.AudioContext||window.webkitAudioContext;
   if(A){ac=ac||new A();ac.resume()}
   mos=[];waves=[];bits=[];score=0;lives=3;time=0;spawn=0;cool=0;aim=null;hurt=0;
+  over=null;shouted=false;
+  // iPhones only allow speech later if it is first started by a tap
+  if(window.speechSynthesis){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}
   playing=true;$('menu').style.display='none';
 }
 $('play').onclick=start;
 function end(){
-  playing=false;aim=null;
+  playing=false;aim=null;over=0;mos=[];waves=[];bits=[];
   const best=Math.max(score,+store.get('bz_best')||0);store.set('bz_best',best);
   $('msg').textContent=`You got bitten! Mosquitoes zapped: ${score}. Best: ${best}.`;
   $('play').textContent='Play again';
-  setTimeout(()=>$('menu').style.display='flex',500);
+  setTimeout(()=>{if(!playing)$('menu').style.display='flex'},3800);
 }
 
 function point(e){aim={x:e.clientX,y:e.clientY}}
@@ -270,6 +274,7 @@ function sleeper(){
   limb(20,skin,head.x-10,head.y+head.r*.55,nx+4,ny+10);
   // head cut-out, turning with the aim
   const p=neck();
+  if(over===null){
   g.save();g.translate(p.x,p.y);g.rotate(tilt);g.translate(head.x-p.x,head.y-p.y);
   const hh=head.r*2.7,hw=hh*368/475;
   if(face){
@@ -277,6 +282,7 @@ function sleeper(){
     g.drawImage(face,-hw/2,-hh/2,hw,hh);
   }else circle(0,0,head.r,skin);
   g.restore();
+  }
   // collar over the neck
   limb(11,'#3f662f',nx-14,ny+12,nx+2,ny+21,nx+20,ny+9);
   // near arm reaching up, hand resting on chest
@@ -284,6 +290,7 @@ function sleeper(){
   circle(nx+65,ny+16,9,'#15110e');circle(nx+65,ny+16,7,skin);
   g.strokeStyle=skin;g.lineWidth=3.5;
   for(let i=0;i<3;i++)line(nx+66,ny+13+i*4,nx+77,ny+9+i*5);
+  if(over!==null)return;
   // joint
   const j=joint();
   g.save();g.translate(j.mx,j.my);g.rotate(j.a);
@@ -293,6 +300,41 @@ function sleeper(){
   g.restore();
   for(let i=0;i<3;i++){const t=(clock*.7+i/3)%1;
     circle(j.tx+Math.sin(t*9+i)*6,j.ty-t*40,2+t*6,`rgba(230,230,240,${.4*(1-t)})`)}
+}
+
+function shout(){
+  beep(120,700,.35,'sawtooth',.1);
+  if(!window.speechSynthesis)return;
+  const u=new SpeechSynthesisUtterance('हट बहनचोद!');
+  u.lang='hi-IN';u.rate=.9;u.pitch=.8;u.volume=1;
+  speechSynthesis.speak(u);
+}
+
+// game over: the head shoots up on a stretchy neck, swells, shakes and yells
+function tantrum(){
+  const k=Math.min(1,over/.7),e=1+2.7*Math.pow(k-1,3)+1.7*Math.pow(k-1,2); // springy
+  const p=neck(),tx=W/2,ty=H*.47;
+  const shake=over>.7?Math.sin(over*28)*Math.max(.05,.28-(over-.7)*.09):0;
+  const x=head.x+(tx-head.x)*e+shake*40,y=head.y+(ty-head.y)*e;
+  const size=head.r*2.7*(1+1.4*e),w=size*368/475;
+  rect(0,0,W,H,`rgba(0,0,0,${.4*k})`);
+  g.lineCap='round';
+  for(const [lw,c] of [[30,'#15110e'],[25,'#b97f5c']]){
+    g.strokeStyle=c;g.lineWidth=lw;g.beginPath();g.moveTo(p.x,p.y+20);
+    g.bezierCurveTo(p.x+90+Math.sin(over*9)*30,p.y-60,x-110,y+size*.7,x-w*.12,y+size*.34);g.stroke();
+  }
+  g.save();g.translate(x,y);g.rotate(shake+(1-k)*6.28);
+  g.scale(1+Math.sin(over*17)*.07,1-Math.sin(over*17)*.07);
+  if(face)g.drawImage(face,-w/2,-size/2,w,size);
+  g.restore();
+  if(over>.8){
+    const bw=Math.min(W-24,340),by=Math.max(100,y-size/2-92),pop=Math.min(1,(over-.8)*6);
+    g.save();g.translate(W/2,by+36);g.scale(pop,pop);g.rotate(Math.sin(over*22)*.03);
+    box(-bw/2,-36,bw,72,22,'#fff');
+    g.fillStyle='#fff';g.beginPath();g.moveTo(-14,34);g.lineTo(18,34);g.lineTo(10,62);g.fill();
+    g.fillStyle='#d1121f';g.textAlign='center';g.font=`900 ${Math.min(30,bw/11)}px system-ui`;
+    g.fillText('HATT BEHENCHOD!',0,10);g.restore();
+  }
 }
 
 function draw(){
@@ -324,12 +366,14 @@ function draw(){
   g.fillStyle='#fff';g.font='700 22px system-ui';g.shadowColor='#000';g.shadowBlur=6;
   g.textAlign='left';g.fillText('Zapped: '+score,18,58);
   g.textAlign='right';g.fillText('❤️'.repeat(Math.max(lives,0)),W-18,58);g.shadowBlur=0;
+  if(over!==null)tantrum();
 }
 
 let last=0;
 function loop(t){
   const dt=Math.min((t-last)/1000||0,.05);last=t;
   clock+=dt;turnHead(dt);if(playing)update(dt);
+  if(over!==null){over+=dt;if(!shouted&&over>.8){shouted=true;shout()}}
   draw();requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
